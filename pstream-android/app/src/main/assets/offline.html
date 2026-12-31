@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="{{lang}}" dir="{{dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/__app/fonts.css">
+<style>
+html,body{margin:0;min-height:100%;background:{{background}};color:#fff;font:15px/1.5 Onest,system-ui,sans-serif}
+main{max-width:1800px;margin:auto;padding:clamp(20px,4vw,64px);box-sizing:border-box}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}
+h1{margin:0;font-size:clamp(26px,2.6vw,38px);font-weight:700;letter-spacing:-.03em}
+p{opacity:.7}
+button,select,input{padding:10px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:inherit;font:inherit}
+button,select{cursor:pointer}option{background:#120f1d}
+:focus-visible{outline:3px solid #8288fe;outline-offset:5px}
+html.tv :focus{outline:3px solid #aaafff;outline-width:clamp(3px,.32vw,6px);outline-offset:4px;box-shadow:0 0 0 4px #101124;scroll-margin:1rem}
+html.tv .title:focus .play{background:#aaafff;color:#101124}
+@media(forced-colors:active){html.tv :focus{outline-color:Highlight}}
+#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}
+.title{display:flex;flex-direction:column;min-width:0;padding:0;text-align:start;background:transparent;border-radius:14px}
+.art{position:relative;width:100%;aspect-ratio:2/3;overflow:hidden;border-radius:12px;background:#1a1a1a}
+.art img{display:block;width:100%;height:100%;object-fit:cover}
+.art:after{content:"";position:absolute;inset:50% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.65))}
+.play{position:absolute;z-index:1;bottom:12px;inset-inline-end:12px;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#8288fe;color:#0b0d22}
+.play svg{width:19px;height:19px;margin-inline-start:2px}
+.placeholder{display:grid;place-items:center;height:100%;color:#8288fe;background:radial-gradient(ellipse at 50% 70%,#292d86,transparent 75%)}
+.placeholder svg{width:40px;height:40px;opacity:.6}
+.name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:12px;font-size:16px;font-weight:600;line-height:1.3}
+.episode,.size{display:block;font-size:13px;color:#a2a2a2;margin-top:5px;overflow-wrap:anywhere}
+.episode{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.size{color:#8288fe}
+.title:hover .play,.title:focus-visible .play{background:#aaafff}
+#retry{background:transparent;color:#a2a2a2;font-size:13px;padding:8px 0;white-space:nowrap}
+#retry:hover{color:#fff}
+#empty{padding:64px 0;text-align:center}
+@media(min-width:600px){#list{grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 20px}}
+@media(min-width:900px){#list{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:1200px){#list{grid-template-columns:repeat(6,minmax(0,1fr));gap:32px 24px}}
+@media(min-width:1600px){#list{grid-template-columns:repeat(8,minmax(0,1fr))}.name{font-size:18px}.episode,.size{font-size:15px}}
+#player{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:16px;box-sizing:border-box;background:transparent}
+#player[hidden],[hidden]{display:none!important}
+#controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:rgba(0,0,0,.75);padding:12px;border-radius:10px}
+#seek{flex:1 1 100%;width:100%;padding:0}label{display:flex;align-items:center;gap:8px;max-width:100%}select{max-width:180px}#delay{width:65px}
+html.playing,html.playing body{background:transparent}
+html.pip main,html.pip #player{visibility:hidden}
+</style>
+</head>
+<body>
+<main id="library">
+<header><h1>{{downloads}}</h1><button id="retry" data-site="{{site}}">{{retry}}</button></header>
+<div id="list" data-episode="{{episode}}" data-single="{{episodeOnly}}" data-play="{{play}}"></div>
+<p id="empty" hidden>{{empty}}</p>
+<p id="error" role="alert" hidden>{{playbackError}}</p>
+</main>
+<section id="player" hidden>
+<div><button id="back">{{back}}</button> <span id="name"></span></div>
+<div id="controls">
+<input id="seek" type="range" min="0" max="1" step=".1" value="0" aria-label="{{seek}}">
+<button id="play" data-play="{{play}}" data-pause="{{pause}}">{{pause}}</button>
+<label>{{audio}} <select id="audio"></select></label>
+<label>{{subtitles}} <select id="captions"><option value="">{{off}}</option></select></label>
+<label>{{delay}} <input id="delay" type="number" step=".1" value="0"></label>
+<button id="pip">{{pip}}</button>
+<p id="failure" role="alert" hidden>{{playbackError}}</p>
+</div>
+</section>
+<script>
+const $ = (id) => document.getElementById(id);
+const tv = /Android TV/i.test(navigator.userAgent);
+document.documentElement.classList.toggle("tv", tv);
+const waiting = new Map();
+let serial = 0, current = null, playing = false, external = [], text = "", choice = 0;
+function call(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++serial;
+    waiting.set(id, {resolve, reject});
+    pstreamNative.postMessage(JSON.stringify({id, method, params}));
+  });
+}
+function report(error) {
+  if (error) (current ? $("failure") : $("error")).hidden = false;
+}
+function option(select, value, label) {
+  const item = document.createElement("option");
+  item.value = value;
+  item.textContent = label;
+  select.append(item);
+}
+function tracks(data) {
+  const selected = $("audio").value;
+  $("audio").replaceChildren();
+  for (const track of data.audio) option($("audio"), track.id, track.label || track.language || track.id);
+  if (data.audio.some((track) => track.id === selected)) $("audio").value = selected;
+  else $("audio").value = data.audio.find((track) => track.selected)?.id || "";
+  const caption = $("captions").value;
+  while ($("captions").options.length > 1) $("captions").remove(1);
+  external.forEach((track, i) => option($("captions"), "c" + i, track.label || track.language));
+  for (const track of data.text || []) {
+    if (!external.some((caption) => caption.language === track.language))
+      option($("captions"), track.id, track.label || track.language || track.id);
+  }
+  $("captions").value = caption;
+}
+pstreamNative.onmessage = ({data}) => {
+  const message = JSON.parse(data);
+  if (message.event === "pip") document.documentElement.classList.toggle("pip", message.data);
+  if (message.event === "downloads" && !current) render(message.data);
+  if (message.event === "player" && current) {
+    const state = message.data;
+    if (state.error) report(true);
+    else if (state.video) tracks(state);
+    else {
+      playing = state.playing;
+      $("play").textContent = playing ? $("play").dataset.pause : $("play").dataset.play;
+      $("seek").max = state.duration || 1;
+      if (document.activeElement !== $("seek")) $("seek").value = state.time;
+    }
+  }
+  const pending = waiting.get(message.id);
+  if (!pending) return;
+  waiting.delete(message.id);
+  if (message.error) pending.reject(new Error(message.error));
+  else pending.resolve(message.result);
+};
+function render(records) {
+  if (current) return;
+  const focused = document.activeElement?.dataset.record;
+  $("list").replaceChildren();
+  const saved = records.filter((record) => record.status === "done" && record.url);
+  $("empty").hidden = saved.length > 0;
+  for (const record of saved) {
+    const button = document.createElement("button");
+    button.className = "title";
+    button.dataset.record = record.id;
+    button.setAttribute("aria-label", $("list").dataset.play + ": " + (record.media.title || record.id));
+    const art = document.createElement("div");
+    art.className = "art";
+    const play = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l14-8z"/></svg>';
+    const placeholder = document.createElement("div");
+    placeholder.className = "placeholder";
+    placeholder.innerHTML = play;
+    art.append(placeholder);
+    if (record.poster || record.backdrop) {
+      const image = document.createElement("img");
+      image.src = record.poster || record.backdrop;
+      image.alt = "";
+      image.loading = "lazy";
+      image.onload = () => { placeholder.hidden = true; };
+      image.onerror = () => image.remove();
+      image.style.position = "absolute";
+      image.style.inset = "0";
+      art.append(image);
+    }
+    const affordance = document.createElement("span");
+    affordance.className = "play";
+    affordance.innerHTML = play;
+    art.append(affordance);
+    button.append(art);
+    const title = document.createElement("span");
+    title.className = "name";
+    title.textContent = record.media.title || record.id;
+    button.append(title);
+    if (record.media.episode != null) {
+      const episode = document.createElement("span");
+      episode.className = "episode";
+      const pattern = record.media.season == null ? $("list").dataset.single : $("list").dataset.episode;
+      episode.textContent = pattern.replace(/__(season|episode)__/g, (_, key) => new Intl.NumberFormat(document.documentElement.lang).format(record.media[key]));
+      if (record.media.episodeTitle) episode.textContent += " · " + record.media.episodeTitle;
+      button.append(episode);
+    }
+    if (record.bytes > 0) {
+      const size = document.createElement("span");
+      size.className = "size";
+      const scale = Math.min(3, Math.max(0, Math.floor(Math.log(record.bytes) / Math.log(1000))));
+      size.textContent = new Intl.NumberFormat(document.documentElement.lang, {
+        style: "unit", unit: ["byte", "kilobyte", "megabyte", "gigabyte"][scale], unitDisplay: "short", maximumFractionDigits: 1,
+      }).format(record.bytes / 1000 ** scale);
+      button.append(size);
+    }
+    button.onclick = () => open(record).catch(report);
+    $("list").append(button);
+    if (focused && record.id === focused) button.focus();
+  }
+  if (tv && document.activeElement === document.body)
+    ($("list").firstElementChild || $("retry")).focus();
+}
+document.addEventListener("keydown", (event) => {
+  if (!tv || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (current && event.key === "Escape") {
+    event.preventDefault();
+    if (!event.repeat) $("back").click();
+    return;
+  }
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+  if (current) {
+    const row = ["play", "audio", "captions", "delay", "pip"].map($).filter(el => !el.disabled && !el.hidden);
+    const active = document.activeElement;
+    const index = row.indexOf(active);
+    const up = event.key === "ArrowUp", down = event.key === "ArrowDown";
+    if (active === $("seek") && !up && !down) {
+      event.preventDefault();
+      const seek = $("seek");
+      seek.value = Number(seek.value) + (event.key === "ArrowLeft" ? -10 : 10);
+      seek.dispatchEvent(new Event("change"));
+      return;
+    }
+    // OK opens native track pickers; the four arrows move between controls.
+    const target = active === $("back") ? (down ? $("seek") : active)
+      : active === $("seek") ? (up ? $("back") : $("play"))
+      : index < 0 ? $("play") : up ? $("seek") : down ? active
+      : row[index + (event.key === "ArrowLeft" ? -1 : 1)] || active;
+    event.preventDefault();
+    target.focus();
+    return;
+  }
+  const cards = Array.from(document.querySelectorAll(".title"));
+  if (!cards.length) {
+    $("retry").focus();
+    return;
+  }
+  const index = cards.indexOf(document.activeElement);
+  const columns = getComputedStyle($("list")).gridTemplateColumns.split(" ").length;
+  const step = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-columns, ArrowDown:columns}[event.key];
+  const next = index < 0 ? 0 : index + step;
+  const wraps = index >= 0 && (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+    Math.floor(index / columns) !== Math.floor(next / columns);
+  const target = wraps ? cards[index] : next < 0 ? $("retry") : cards[Math.min(cards.length - 1, next)];
+  target.focus();
+  target.scrollIntoView?.({block:"nearest"});
+  event.preventDefault();
+});
+async function open(record) {
+  if (current) return;
+  current = record;
+  if (tv) history.pushState({player:true}, "");
+  external = record.captions || [];
+  $("captions").replaceChildren($("captions").options[0]);
+  external.forEach((track, i) => option($("captions"), "c" + i, track.label || track.language));
+  $("captions").value = "";
+  $("delay").value = 0;
+  $("delay").disabled = false;
+  text = "";
+  $("failure").hidden = true;
+  $("name").textContent = record.media.title || record.id;
+  $("library").hidden = true;
+  $("player").hidden = false;
+  document.documentElement.classList.add("playing");
+  if (tv) $("play").focus();
+  await call("player.captions", {text});
+  if (current !== record) return;
+  await call("player.load", {url:record.url, type:record.url.endsWith(".m3u8") ? "hls" : "mp4", resume:true});
+  if (current !== record) return;
+  await call("player.session", {title:record.media.title || record.id, artwork:record.poster || ""});
+}
+function closePlayer() {
+  if (!current) return;
+  const id = current.id;
+  current = null;
+  choice++;
+  call("player.stop").catch(report);
+  document.documentElement.classList.remove("playing");
+  $("player").hidden = true;
+  $("library").hidden = false;
+  if (tv) Array.from($("list").children).find(el => el.dataset.record === id)?.focus();
+  call("downloads.list").then(render).catch(report);
+}
+$("back").onclick = () => tv && history.state?.player ? history.back() : closePlayer();
+if (tv) window.addEventListener("popstate", closePlayer);
+$("play").onclick = () => call(playing ? "player.pause" : "player.play").catch(report);
+$("seek").onchange = () => call("player.seek", {time:Number($("seek").value)}).catch(report);
+$("audio").onchange = () => call("player.audio", {id:$("audio").value}).catch(report);
+$("captions").onchange = async () => {
+  const version = ++choice;
+  const id = $("captions").value;
+  $("delay").disabled = Boolean(id && !id.startsWith("c"));
+  text = "";
+  try {
+    await call("player.captions", {text});
+    if (id.startsWith("c")) {
+      const response = await fetch(external[Number(id.slice(1))].url);
+      if (!response.ok) throw new Error();
+      const content = await response.text();
+      if (version !== choice) return;
+      text = content;
+      await call("player.captions", {text, delay:Number($("delay").value)});
+    } else await call("player.text", {id});
+  } catch (error) { report(error); }
+};
+$("delay").onchange = () => call("player.captions", {text, delay:Number($("delay").value)}).catch(report);
+$("pip").onclick = () => call("player.pip").catch(report);
+$("retry").onclick = () => location.replace($("retry").dataset.site + "/");
+call("downloads.list").then(render).catch(report);
+</script>
+</body>
+</html>

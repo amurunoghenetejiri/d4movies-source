@@ -1,0 +1,183 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated"
+  moduleFormat    = "esm"
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model users {
+  id      String    @id
+  key     String    @unique
+  ns      String    @db.VarChar(255)
+  created DateTime  @db.Timestamptz(0)
+  seen    DateTime? @db.Timestamptz(0)
+  perms   String[]
+  profile Json
+  nick    String    @db.VarChar(255)
+  febbox  febbox?
+  torbox  torbox[]
+}
+
+model torbox {
+  id      String   @id
+  user    String?
+  account users?   @relation(fields: [user], references: [id], onDelete: Cascade)
+  blob    String
+  discover Boolean @default(false)
+  until   DateTime @db.Timestamptz(0)
+
+  @@index([until])
+  @@index([user, until])
+}
+
+model febbox {
+  user    String    @id
+  account users     @relation(fields: [user], references: [id], onDelete: Cascade)
+  blob    String?
+  state   String?   @db.Uuid
+  session String?   @db.Uuid
+  until   DateTime? @db.Timestamptz(0)
+}
+
+model sessions {
+  id      String   @id @db.Uuid
+  user    String
+  created DateTime @db.Timestamptz(0)
+  seen    DateTime @db.Timestamptz(0)
+  expires DateTime @db.Timestamptz(0)
+  device  String
+  agent   String
+
+  @@unique([user, device])
+  @@index([user], type: Hash)
+}
+
+model codes {
+  code    String   @id @db.Uuid
+  flow    String
+  type    String   @db.VarChar(255)
+  created DateTime @db.Timestamptz(0)
+  expires DateTime @db.Timestamptz(0)
+}
+
+model marks {
+  tmdb    String   @db.VarChar(255)
+  user    String   @db.VarChar(255)
+  meta    Json
+  updated DateTime @db.Timestamptz(0)
+  groups  String[]
+  favs    String[] @default([])
+
+  @@id([tmdb, user])
+  @@index([user], type: Hash)
+}
+
+model progress {
+  id       String   @id @db.Uuid
+  tmdb     String   @db.VarChar(255)
+  user     String   @db.VarChar(255)
+  sid      String?  @db.VarChar(255)
+  eid      String?  @db.VarChar(255)
+  meta     Json
+  updated  DateTime @db.Timestamptz(0)
+  duration BigInt
+  watched  BigInt
+  sno      Int?
+  eno      Int?
+
+  @@unique([tmdb, user, sid, eid])
+  @@index([user], type: Hash)
+}
+
+model history {
+  id       String   @id @db.Uuid
+  user     String   @db.VarChar(255)
+  tmdb     String   @db.VarChar(255)
+  sid      String?  @db.VarChar(255)
+  eid      String?  @db.VarChar(255)
+  meta     Json
+  duration Float
+  watched  Float
+  at       DateTime @db.Timestamptz(0)
+  done     Boolean  @default(false)
+  sno      Int?
+  eno      Int?
+  updated  DateTime @default(now()) @db.Timestamptz(0)
+
+  @@unique([tmdb, user, sid, eid])
+  @@index([user, at(sort: Desc)])
+}
+
+model groups {
+  id      String   @id @db.Uuid
+  user    String   @unique @db.VarChar(255)
+  sort    String[] @default([])
+  created DateTime @default(now()) @db.Timestamptz(0)
+  updated DateTime @default(now()) @db.Timestamptz(0)
+}
+
+model settings {
+  id              String   @id
+  theme           String?  @db.VarChar(255)
+  customTheme     Json?
+  language        String?  @db.VarChar(255)
+  region          String?  @db.VarChar(16)
+  subLang         String?  @db.VarChar(255)
+  subtitleStyle   Json?
+  audioLang       String?  @db.VarChar(255)
+  proxies         String[]
+  proxyTmdb       Boolean  @default(false)
+  tidbKey         String?  @db.VarChar(255)
+  wyzieKey        String?  @db.VarChar(255)
+  autoplay        Boolean  @default(true)
+  carousel        Boolean  @default(true)
+  detailsModal    Boolean  @default(false)
+  discover        Boolean  @default(true)
+  featured        Boolean  @default(false)
+  logos           Boolean  @default(true)
+  hideBlank       Boolean  @default(true)
+  skipCredits     Boolean  @default(true)
+  thumbnails      Boolean  @default(false)
+  minimalCards    Boolean  @default(false)
+  compactEpisodes Boolean  @default(false)
+  widescreen      Boolean  @default(false)
+  lowPerf         Boolean  @default(false)
+  homeOrder       String[] @default([])
+  sourceOrder     String[] @default([])
+  offSources      String[] @default([])
+  orderSources    Boolean  @default(false)
+  manualSource    Boolean  @default(false)
+  lastSource      String?  @db.VarChar(255)
+  stickySource    Boolean  @default(true)
+  qualityFilter   Boolean  @default(false)
+  qualityLimit    String   @default("1080") @db.VarChar(16)
+  dub             String?  @db.VarChar(16)
+  ageFilter       Boolean  @default(true)
+  ageLimit        String   @default("18+") @db.VarChar(16)
+  autoResume      Boolean  @default(true)
+  dblSeek         Boolean  @default(false)
+  holdBoost       Boolean  @default(true)
+  pauseOverlay    Boolean  @default(false)
+  autoSkip        Boolean  @default(false)
+  segMarkers      Boolean  @default(false)
+  segColors       Json?
+  nativeSubs      Boolean  @default(false)
+  adFilter        Boolean  @default(true)
+  fixSpelling     Boolean  @default(true)
+  shortcuts       Json?
+  gamepad         Boolean  @default(false)
+  gamepadMap      Json?
+  brightness      Int      @default(100)
+  contrast        Int      @default(100)
+  saturation      Int      @default(100)
+  hue             Int      @default(0)
+  boost           Int      @default(100)
+  sound           Json?
+  scale           Json?
+  sleep           Int      @default(30)
+  partyOverlay    Json?
+}

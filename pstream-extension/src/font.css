@@ -1,0 +1,28 @@
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400;
+  src: url(data-base64:../assets/onest/regular.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 700;
+  src: url(data-base64:../assets/onest/bold.woff2) format("woff2");
+}
+
+body, html {
+  font-family: "Onest", Arial, Helvetica, sans-serif;
+  font-size: 13px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@p-stream/proxy",
+  "displayName": "P-Stream Proxy",
+  "version": "3.0.0",
+  "description": "Lets P-Stream play streams from servers that refuse browsers.",
+  "author": "P-Stream",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "dev": "nitropack dev",
+    "build": "nitropack build",
+    "build:cloudflare": "NITRO_PRESET=cloudflare_module nitropack build",
+    "build:netlify": "NITRO_PRESET=netlify_edge nitropack build",
+    "start": "node .output/server/index.mjs",
+    "test": "nitropack prepare && vitest run",
+    "prepare": "nitropack prepare"
+  },
+  "dependencies": {
+    "h3": "^1.15.5",
+    "nitropack": "^2.13.1",
+    "undici": "^7.30.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.2",
+    "vitest": "^4.0.18"
+  },
+  "packageManager": "pnpm@10.18.3"
+}
